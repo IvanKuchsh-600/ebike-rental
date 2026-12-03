@@ -61,7 +61,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata for Docker
+      - name: Extract metadata for API image
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -70,7 +70,16 @@ jobs:
             type=raw,value=latest
             type=sha,format=short
 
-      - name: Build and push Docker image
+      - name: Extract metadata for migrate image
+        id: meta-migrate
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-migrate
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+
+      - name: Build and push API image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -80,6 +89,18 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and push migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.migrate
+          push: true
+          tags: ${{ steps.meta-migrate.outputs.tags }}
+          labels: ${{ steps.meta-migrate.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
 
   deploy:
     needs: docker
@@ -102,8 +123,10 @@ jobs:
             echo "=== Login to GHCR ==="
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
             cd /opt/ebike-rental
-            echo "=== Pull latest image ==="
-            docker compose pull api
+            echo "=== Pull latest images ==="
+            docker compose pull api migrate
+            echo "=== Apply migrations ==="
+            docker compose up migrate
             echo "=== Recreate api container ==="
             docker compose up -d api
             echo "=== Cleanup old images ==="
@@ -119,4 +142,3 @@ jobs:
             done
             echo "Health check failed after 10 attempts!"
             exit 1
-            echo "=== Deploy finished ==="
